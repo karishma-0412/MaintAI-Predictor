@@ -1,23 +1,45 @@
 import pandas as pd
+from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.multioutput import MultiOutputClassifier
 import joblib
 
-# Sample synthetic dataset (replace with your actual machine data)
-data = pd.DataFrame({
-    'temperature': [50, 60, 70, 80],
-    'vibration': [1.2, 2.4, 1.8, 2.9],
-    'load': [200, 220, 250, 270],
-    'pressure': [30, 35, 40, 45],
-    'humidity': [50, 55, 60, 65],
-    'operating_hours': [1000, 1500, 2000, 2500],
-    'failure': [0, 0, 1, 1]
-})
+# ---------- Load Dataset ----------
+df = pd.read_csv("data/ai4i2020_real.csv")
 
-X = data.drop('failure', axis=1)
-y = data['failure']
+# ---------- Drop unnecessary ----------
+df = df.drop(["UDI", "Product ID", "Type"], axis=1)
 
-model = RandomForestClassifier()
-model.fit(X, y)
+# ---------- Features ----------
+X = df[[
+    'Air temperature [K]',
+    'Process temperature [K]',
+    'Rotational speed [rpm]',
+    'Torque [Nm]',
+    'Tool wear [min]'
+]]
 
-joblib.dump(model, 'model.pkl')
-print("✅ Model saved as model.pkl")
+# ---------- Targets ----------
+y = df[["TWF", "HDF", "PWF", "OSF", "RNF"]]
+
+print("Features:", X.columns)
+
+# ---------- Split ----------
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+# ---------- Model ----------
+base_model = RandomForestClassifier(n_estimators=100, random_state=42)
+model = MultiOutputClassifier(base_model)
+
+model.fit(X_train, y_train)
+
+# ---------- Accuracy ----------
+score = model.score(X_test, y_test)
+print(f"Accuracy: {score:.4f}")
+
+# ---------- Save ----------
+joblib.dump(model, "model.pkl")
+
+print("✅ Model trained successfully with all features!")

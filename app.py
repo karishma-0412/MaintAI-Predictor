@@ -2,11 +2,12 @@ import streamlit as st
 import pandas as pd
 import joblib
 import base64
+import matplotlib.pyplot as plt
 
 # ---------- Load Model ----------
 model = joblib.load("model.pkl")
 
-# ---------- Set Full Background ----------
+# ---------- Background ----------
 def set_background(image_path):
     with open(image_path, "rb") as img_file:
         b64_encoded = base64.b64encode(img_file.read()).decode()
@@ -15,52 +16,28 @@ def set_background(image_path):
         .stApp {{
             background-image: url("data:image/png;base64,{b64_encoded}");
             background-size: cover;
-            background-repeat: no-repeat;
-            background-attachment: fixed;
-            background-position: center;
         }}
         .main-container {{
             background-color: rgba(255, 255, 255, 0.90);
-            padding: 30px 40px;
+            padding: 30px;
             border-radius: 15px;
-            margin: 30px auto 20px auto;
         }}
-        .animated-title {{
-            animation: fadeIn 1.5s ease-in-out;
+        .title {{
             color: #FFD700;
             text-align: center;
-            font-size: 42px;
+            font-size: 36px;
             font-weight: bold;
-            margin-top: 10px;
-            margin-bottom: 0;
-        }}
-        .section-title {{
-            color: #FFD700;
-            font-size: 26px;
-            font-weight: 600;
-            margin: 30px 0 10px 0;
-            display: flex;
-            align-items: center;
-        }}
-        .section-title img {{
-            width: 28px;
-            margin-right: 10px;
         }}
         .logo {{
             position: absolute;
-            top: 15px;
+            top: 10px;
             left: 20px;
-            width: 75px;
-            z-index: 999;
-        }}
-        @keyframes fadeIn {{
-            0% {{ opacity: 0; transform: translateY(-20px); }}
-            100% {{ opacity: 1; transform: translateY(0); }}
+            width: 70px;
         }}
         </style>
         """, unsafe_allow_html=True)
 
-# ---------- Show Logo ----------
+# ---------- Logo ----------
 def show_logo(path):
     logo_base64 = base64.b64encode(open(path, "rb").read()).decode()
     st.markdown(f'<img src="data:image/png;base64,{logo_base64}" class="logo">', unsafe_allow_html=True)
@@ -69,44 +46,79 @@ def show_logo(path):
 set_background("background.png")
 show_logo("bhel_logo.png")
 
-# ---------- Title (no gap below) ----------
-st.markdown('<div class="animated-title">🔧 Predictive Maintenance System</div>', unsafe_allow_html=True)
+st.markdown('<div class="title">🔧 Predictive Maintenance System</div>', unsafe_allow_html=True)
 
-# ---------- Mode Selection ----------
-mode = st.sidebar.radio("📊 Select Mode", ["Single Prediction", "Batch Prediction (CSV)"])
+# ---------- Sidebar ----------
+mode = st.sidebar.radio("📊 Select Mode", ["Single Prediction", "Batch Prediction"])
 
-# ---------- Main App Container ----------
+failure_types = ["TWF", "HDF", "PWF", "OSF", "RNF"]
+
+# ---------- Main Container ----------
 with st.container():
     st.markdown('<div class="main-container">', unsafe_allow_html=True)
 
+    # ================= SINGLE =================
     if mode == "Single Prediction":
-        st.markdown(
-            '<div class="section-title"><img src="https://img.icons8.com/color/48/000000/control-panel.png"/>Adjust Machine Parameters</div>',
-            unsafe_allow_html=True)
 
-        temperature = st.slider("Temperature (°C)", 0, 150, 75)
-        vibration = st.slider("Vibration (mm/s)", 0.0, 10.0, 2.5)
-        load = st.slider("Load (N)", 0, 500, 250)
-        pressure = st.slider("Pressure (bar)", 0, 100, 50)
-        humidity = st.slider("Humidity (%)", 0, 100, 50)
-        operating_hours = st.slider("Operating Hours", 0, 10000, 3000)
+        st.subheader("Adjust Machine Parameters")
+
+        air_temp = st.slider("Air Temperature (K)", 290, 320, 300)
+        process_temp = st.slider("Process Temperature (K)", 300, 350, 310)
+        rpm = st.slider("Rotational Speed (RPM)", 1000, 3000, 1500)
+        torque = st.slider("Torque (Nm)", 0, 100, 40)
+        tool_wear = st.slider("Tool Wear (min)", 0, 300, 100)
 
         if st.button("🔍 Predict Now"):
-            input_df = pd.DataFrame([[temperature, vibration, load, pressure, humidity, operating_hours]],
-                                    columns=['temperature', 'vibration', 'load', 'pressure', 'humidity', 'operating_hours'])
+
+            input_df = pd.DataFrame([[air_temp, process_temp, rpm, torque, tool_wear]],
+                columns=[
+                    'Air temperature [K]',
+                    'Process temperature [K]',
+                    'Rotational speed [rpm]',
+                    'Torque [Nm]',
+                    'Tool wear [min]'
+                ])
 
             prediction = model.predict(input_df)[0]
-            prob = model.predict_proba(input_df)[0][1]
 
-            if prediction == 1:
-                st.error(f"⚠ Machine likely to FAIL\n\n🔴 Confidence: {prob:.2f}")
+            probs = []
+            result = ""
+            high_risk = False
+
+            for i, est in enumerate(model.estimators_):
+                prob = est.predict_proba(input_df)[0][1]
+                probs.append(prob)
+
+            for i, val in enumerate(prediction):
+                if val == 1:
+                    result += f"⚠ {failure_types[i]} detected\n"
+                    high_risk = True
+
+            # Alerts
+            if high_risk:
+                st.error("🚨 HIGH RISK: Immediate maintenance required!")
+                st.error(result)
             else:
-                st.success(f"✅ Machine is SAFE\n\n🟢 Confidence: {prob:.2f}")
+                st.success("✅ Machine SAFE")
 
-    elif mode == "Batch Prediction (CSV)":
-        st.markdown(
-            '<div class="section-title"><img src="https://img.icons8.com/office/40/csv.png"/>Batch Prediction (CSV Upload)</div>',
-            unsafe_allow_html=True)
+            if max(probs) > 0.7:
+                st.warning("⚠ Warning: Failure probability is very high!")
+
+            # Graph
+            st.subheader("📊 Failure Probability Chart")
+            fig, ax = plt.subplots()
+            ax.bar(failure_types, probs)
+            ax.set_ylabel("Probability")
+            ax.set_title("Failure Risk Levels")
+            st.pyplot(fig)
+
+            # Details
+            st.subheader("🔍 Detailed Probabilities")
+            for i in range(len(failure_types)):
+                st.write(f"{failure_types[i]}: {probs[i]:.2f}")
+
+    # ================= BATCH =================
+    elif mode == "Batch Prediction":
 
         uploaded_file = st.file_uploader("📁 Upload CSV File", type=["csv"])
 
@@ -114,26 +126,22 @@ with st.container():
             try:
                 df = pd.read_csv(uploaded_file)
 
-                st.markdown(
-                    '<div class="section-title"><img src="https://img.icons8.com/fluency/48/spreadsheet.png"/>Uploaded Data</div>',
-                    unsafe_allow_html=True)
+                st.write("Uploaded Data:")
                 st.dataframe(df)
 
                 predictions = model.predict(df)
-                probs = model.predict_proba(df)[:, 1]
 
-                result_df = df.copy()
-                result_df["Failure_Prediction"] = predictions
-                result_df["Confidence"] = probs
+                for i, col in enumerate(failure_types):
+                    df[col] = predictions[:, i]
 
-                st.markdown(
-                    '<div class="section-title"><img src="https://img.icons8.com/color/48/analytics.png"/>Prediction Results</div>',
-                    unsafe_allow_html=True)
-                st.dataframe(result_df)
+                st.write("Prediction Results:")
+                st.dataframe(df)
 
-                csv = result_df.to_csv(index=False).encode("utf-8")
-                st.download_button("📥 Download Results as CSV", csv, "predictions.csv", "text/csv")
-            except Exception as e:
-                st.error("⚠ Ensure the CSV has correct columns: temperature, vibration, load, pressure, humidity, operating_hours.")
+                # Download
+                csv = df.to_csv(index=False).encode("utf-8")
+                st.download_button("Download Results", csv, "results.csv", "text/csv")
+
+            except:
+                st.error("⚠ CSV must contain:\nAir temperature [K], Process temperature [K], Rotational speed [rpm], Torque [Nm], Tool wear [min]")
 
     st.markdown("</div>", unsafe_allow_html=True)
